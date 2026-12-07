@@ -1,48 +1,73 @@
+using Microsoft.EntityFrameworkCore;
+using QuotesApi.Data;
+using QuotesApi.Dtos;
+using QuotesApi.Models;
+
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddDbContext<QuoteDbContext>(options =>
+    options.UseSqlite("Data Source=quotes.db"));
+
 var app = builder.Build();
 
-var quotes = new List<Quote>
+using (var scope = app.Services.CreateScope())
 {
-    new(1, "Ada Lovelace", "That brain of mine is something more than merely mortal.")
-};
-var nextId = 2;
+    var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
+    await db.Database.MigrateAsync();
+}
 
-app.MapGet("/api/quotes", (int page = 1, int size = 10) =>
+app.MapGet("/api/quotes", async (QuoteDbContext db, int page = 1, int size = 10) =>
 {
     var errors = new Dictionary<string, string[]>();
     if (page < 1) errors["page"] = ["page must be 1 or greater."];
     if (size < 1 || size > 100) errors["size"] = ["size must be between 1 and 100."];
     if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-    return Results.Ok(quotes.Skip((page - 1) * size).Take(size));
+    var quotes = await db.Quotes
+        .AsNoTracking()
+        .OrderBy(q => q.Id)
+        .Skip((page - 1) * size)
+        .Take(size)
+        .ToListAsync();
+
+    return Results.Ok(quotes.Select(ToResponse));
 });
 
-app.MapGet("/api/quotes/{id}", (int id) =>
+app.MapGet("/api/quotes/{id}", async (int id, QuoteDbContext db) =>
 {
-    var quote = quotes.FirstOrDefault(q => q.Id == id);
-    return quote is null ? Results.NotFound() : Results.Ok(quote);
+    var quote = await db.Quotes.AsNoTracking().FirstOrDefaultAsync(q => q.Id == id);
+    return quote is null ? Results.NotFound() : Results.Ok(ToResponse(quote));
 });
 
-app.MapPost("/api/quotes", (CreateQuoteRequest request) =>
+app.MapPost("/api/quotes", async (CreateQuoteRequest request, QuoteDbContext db) =>
 {
     var errors = ValidateRequest(request);
     if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-    var quote = new Quote(nextId++, request.Author!.Trim(), request.Text!.Trim());
-    quotes.Add(quote);
-    return Results.Created($"/api/quotes/{quote.Id}", quote);
+    var quote = new Quote
+    {
+        Author = request.Author!.Trim(),
+        Text = request.Text!.Trim()
+    };
+    db.Quotes.Add(quote);
+    await db.SaveChangesAsync();
+
+    return Results.Created($"/api/quotes/{quote.Id}", ToResponse(quote));
 });
 
-app.MapDelete("/api/quotes/{id}", (int id) =>
+app.MapDelete("/api/quotes/{id}", async (int id, QuoteDbContext db) =>
 {
-    var quote = quotes.FirstOrDefault(q => q.Id == id);
+    var quote = await db.Quotes.FindAsync(id);
     if (quote is null) return Results.NotFound();
 
-    quotes.Remove(quote);
+    db.Quotes.Remove(quote);
+    await db.SaveChangesAsync();
     return Results.NoContent();
 });
 
 app.Run();
+
+static QuoteResponse ToResponse(Quote q) => new(q.Id, q.Author, q.Text, q.CreatedAtUtc);
 
 static Dictionary<string, string[]> ValidateRequest(CreateQuoteRequest request)
 {
@@ -60,6 +85,3 @@ static Dictionary<string, string[]> ValidateRequest(CreateQuoteRequest request)
 
     return errors;
 }
-
-record Quote(int Id, string Author, string Text);
-record CreateQuoteRequest(string? Author, string? Text);
