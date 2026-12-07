@@ -7,41 +7,53 @@ namespace QuotesApi.Repositories;
 public class QuoteRepository : IQuoteRepository
 {
     private readonly QuoteDbContext _db;
+    private readonly ILogger<QuoteRepository> _logger;
 
-    public QuoteRepository(QuoteDbContext db)
+    public QuoteRepository(QuoteDbContext db, ILogger<QuoteRepository> logger)
     {
         _db = db;
+        _logger = logger;
     }
 
-    public async Task<IReadOnlyList<Quote>> GetPageAsync(int page, int size)
+    public async Task<IReadOnlyList<Quote>> GetPageAsync(int page, int size, CancellationToken ct)
     {
+        _logger.LogInformation("Fetching quotes page {Page} with size {Size}", page, size);
+
         return await _db.Quotes
             .AsNoTracking()
             .OrderBy(q => q.Id)
             .Skip((page - 1) * size)
             .Take(size)
-            .ToListAsync();
+            .ToListAsync(ct);
     }
 
-    public async Task<Quote?> GetByIdAsync(int id)
+    public async Task<Quote?> GetByIdAsync(int id, CancellationToken ct)
     {
-        return await _db.Quotes.AsNoTracking().FirstOrDefaultAsync(q => q.Id == id);
+        return await _db.Quotes.AsNoTracking().FirstOrDefaultAsync(q => q.Id == id, ct);
     }
 
-    public async Task<Quote> AddAsync(Quote quote)
+    public async Task<Quote> AddAsync(Quote quote, CancellationToken ct)
     {
         _db.Quotes.Add(quote);
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
+
+        _logger.LogInformation("Created quote {QuoteId} by {Author}", quote.Id, quote.Author);
         return quote;
     }
 
-    public async Task<bool> DeleteAsync(int id)
+    public async Task<bool> DeleteAsync(int id, CancellationToken ct)
     {
-        var quote = await _db.Quotes.FindAsync(id);
-        if (quote is null) return false;
+        var quote = await _db.Quotes.FirstOrDefaultAsync(q => q.Id == id, ct);
+        if (quote is null)
+        {
+            _logger.LogWarning("Delete requested for missing quote {QuoteId}", id);
+            return false;
+        }
 
         _db.Quotes.Remove(quote);
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
+
+        _logger.LogInformation("Deleted quote {QuoteId}", id);
         return true;
     }
 }
