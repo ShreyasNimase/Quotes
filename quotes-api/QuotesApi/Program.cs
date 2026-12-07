@@ -2,11 +2,14 @@ using Microsoft.EntityFrameworkCore;
 using QuotesApi.Data;
 using QuotesApi.Dtos;
 using QuotesApi.Models;
+using QuotesApi.Repositories;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDbContext<QuoteDbContext>(options =>
     options.UseSqlite("Data Source=quotes.db"));
+
+builder.Services.AddScoped<IQuoteRepository, QuoteRepository>();
 
 var app = builder.Build();
 
@@ -16,53 +19,40 @@ using (var scope = app.Services.CreateScope())
     await db.Database.MigrateAsync();
 }
 
-app.MapGet("/api/quotes", async (QuoteDbContext db, int page = 1, int size = 10) =>
+app.MapGet("/api/quotes", async (IQuoteRepository repo, int page = 1, int size = 10) =>
 {
     var errors = new Dictionary<string, string[]>();
     if (page < 1) errors["page"] = ["page must be 1 or greater."];
     if (size < 1 || size > 100) errors["size"] = ["size must be between 1 and 100."];
     if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-    var quotes = await db.Quotes
-        .AsNoTracking()
-        .OrderBy(q => q.Id)
-        .Skip((page - 1) * size)
-        .Take(size)
-        .ToListAsync();
-
+    var quotes = await repo.GetPageAsync(page, size);
     return Results.Ok(quotes.Select(ToResponse));
 });
 
-app.MapGet("/api/quotes/{id}", async (int id, QuoteDbContext db) =>
+app.MapGet("/api/quotes/{id}", async (int id, IQuoteRepository repo) =>
 {
-    var quote = await db.Quotes.AsNoTracking().FirstOrDefaultAsync(q => q.Id == id);
+    var quote = await repo.GetByIdAsync(id);
     return quote is null ? Results.NotFound() : Results.Ok(ToResponse(quote));
 });
 
-app.MapPost("/api/quotes", async (CreateQuoteRequest request, QuoteDbContext db) =>
+app.MapPost("/api/quotes", async (CreateQuoteRequest request, IQuoteRepository repo) =>
 {
     var errors = ValidateRequest(request);
     if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-    var quote = new Quote
+    var quote = await repo.AddAsync(new Quote
     {
         Author = request.Author!.Trim(),
         Text = request.Text!.Trim()
-    };
-    db.Quotes.Add(quote);
-    await db.SaveChangesAsync();
-
+    });
     return Results.Created($"/api/quotes/{quote.Id}", ToResponse(quote));
 });
 
-app.MapDelete("/api/quotes/{id}", async (int id, QuoteDbContext db) =>
+app.MapDelete("/api/quotes/{id}", async (int id, IQuoteRepository repo) =>
 {
-    var quote = await db.Quotes.FindAsync(id);
-    if (quote is null) return Results.NotFound();
-
-    db.Quotes.Remove(quote);
-    await db.SaveChangesAsync();
-    return Results.NoContent();
+    var deleted = await repo.DeleteAsync(id);
+    return deleted ? Results.NoContent() : Results.NotFound();
 });
 
 app.Run();
