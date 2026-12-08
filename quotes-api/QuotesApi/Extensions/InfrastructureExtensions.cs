@@ -15,6 +15,7 @@ public static class InfrastructureExtensions
 
         services.AddDbContext<QuoteDbContext>(options => options.UseSqlite(connectionString));
         services.AddScoped<IQuoteRepository, QuoteRepository>();
+        services.AddScoped<ICollectionRepository, CollectionRepository>();
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddProblemDetails();
 
