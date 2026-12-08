@@ -24,14 +24,14 @@ public sealed class Collection
     public string OwnerId { get; private set; } = "";
     public IReadOnlyList<CollectionItem> Items => _items.AsReadOnly();
 
-    public void AddItem(int quoteId)
+    public void AddItem(int quoteId,DateTimeOffset addedAt)
     {
         if (_items.Any(i => i.QuoteId == quoteId))
             throw new DomainException($"Quote {quoteId} is already in this collection.");
         if (_items.Count >= MaxItems)
             throw new DomainException($"A collection can hold at most {MaxItems} quotes.");
 
-        _items.Add(new CollectionItem(quoteId, DateTime.UtcNow));
+        _items.Add(new CollectionItem(quoteId, addedAt.UtcDateTime));
     }
 
     public bool RemoveItem(int quoteId) => _items.RemoveAll(i => i.QuoteId == quoteId) > 0;

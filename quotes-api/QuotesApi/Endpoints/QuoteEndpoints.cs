@@ -1,6 +1,8 @@
 using QuotesApi.Dtos;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
+using QuotesApi.Validation;
+using QuotesApi.Time;
 
 namespace QuotesApi.Endpoints;
 
@@ -27,18 +29,20 @@ public static class QuoteEndpoints
             return quote is null ? Results.NotFound() : Results.Ok(ToResponse(quote));
         });
 
-        group.MapPost("/", async (CreateQuoteRequest request, IQuoteRepository repo, CancellationToken ct) =>
-        {
-            var errors = ValidateRequest(request);
-            if (errors.Count > 0) return Results.ValidationProblem(errors);
+        group.MapPost("/", async (CreateQuoteRequest request, IQuoteRepository repo,
+    IQuoteValidator validator, IClock clock, CancellationToken ct) =>
+{
+    var errors = validator.Validate(request);
+    if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-            var quote = await repo.AddAsync(new Quote
-            {
-                Author = request.Author!.Trim(),
-                Text = request.Text!.Trim()
-            }, ct);
-            return Results.Created($"/api/quotes/{quote.Id}", ToResponse(quote));
-        });
+    var quote = await repo.AddAsync(new Quote
+    {
+        Author = request.Author!.Trim(),
+        Text = request.Text!.Trim(),
+        CreatedAtUtc = clock.UtcNow.UtcDateTime
+    }, ct);
+    return Results.Created($"/api/quotes/{quote.Id}", ToResponse(quote));
+});
 
         group.MapDelete("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
@@ -50,21 +54,4 @@ public static class QuoteEndpoints
     }
 
     private static QuoteResponse ToResponse(Quote q) => new(q.Id, q.Author, q.Text, q.CreatedAtUtc);
-
-    private static Dictionary<string, string[]> ValidateRequest(CreateQuoteRequest request)
-    {
-        var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Author))
-            errors["author"] = ["Author is required."];
-        else if (request.Author.Trim().Length > 100)
-            errors["author"] = ["Author must be 100 characters or fewer."];
-
-        if (string.IsNullOrWhiteSpace(request.Text))
-            errors["text"] = ["Text is required."];
-        else if (request.Text.Trim().Length > 1000)
-            errors["text"] = ["Text must be 1000 characters or fewer."];
-
-        return errors;
-    }
 }
