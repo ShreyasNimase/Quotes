@@ -1,5 +1,6 @@
 using QuotesApi.Models;
 using QuotesApi.Repositories;
+using QuotesApi.Time;
 
 namespace QuotesApi.Endpoints;
 
@@ -20,13 +21,13 @@ public static class CollectionEndpoints
         });
 
         group.MapPost("/{id:int}/items", async (int id, AddItemRequest request,
-            ICollectionRepository repo, IQuoteRepository quotes, CancellationToken ct) =>
+            ICollectionRepository repo, IQuoteRepository quotes, IClock clock, CancellationToken ct) =>
         {
             var collection = await repo.GetByIdAsync(id, ct);
             if (collection is null) return Results.NotFound();
             if (await quotes.GetByIdAsync(request.QuoteId, ct) is null) return Results.NotFound();
 
-            collection.AddItem(request.QuoteId);
+            collection.AddItem(request.QuoteId, clock.UtcNow);
             await repo.UpdateAsync(collection, ct);
             return Results.Ok(collection);
         });
